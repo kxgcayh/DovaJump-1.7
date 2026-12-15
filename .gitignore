@@ -1,6 +1,7 @@
 # Build output
 out/
 build/
+build-ng15/
 cmake-build-*/
 
 # vcpkg generated files
@@ -40,3 +41,4 @@ dist/
 *.zip
 *.7z
 *.tar.gz
+releases/

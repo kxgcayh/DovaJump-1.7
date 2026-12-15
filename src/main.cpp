@@ -1,4 +1,4 @@
-// main.cpp – DovaJump v0.9.1.3 (wall jump animation with sprint support)
+// main.cpp – DovaJump v1.1.1 (wall jump animation with sprint support)
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -71,6 +71,7 @@ namespace DovaJump
     static float g_assistDurationMs = 250.0f;
     static float g_assistKeepDistanceBoost = 0.1f;
     static float g_assistFrictionMult = 0.0f;
+    // Keep the legacy MCM value and co-save layout without erasing contacts.
     static float g_assistMicroThreshold = 5.0f;
 
     static float g_ceilingMicroThreshold = 3.0f;
@@ -111,7 +112,7 @@ namespace DovaJump
     static float g_origKeepDistance = 0.05f;
     static float g_origStaticFriction = 0.5f;
     static float g_origDynamicFriction = 0.5f;
-    static bool g_assistParamsSaved = false;
+    static const RE::hkpCharacterProxy *g_assistOwner = nullptr;
 
     static steady_clock::time_point g_lastGroundedTime;
     static bool g_wasGrounded = false;
@@ -816,6 +817,35 @@ namespace DovaJump
     }
 
     // NPC collision processing
+    // Havok maintains the contact manifold and registers listeners on the
+    // associated bodies and phantoms. Let its physics step update all three.
+    static RE::hkpCharacterProxy *GetProxy(RE::bhkCharacterController *controller)
+    {
+        auto *pc = skyrim_cast<RE::bhkCharProxyController *>(controller);
+        return pc ? pc->GetCharacterProxy() : nullptr;
+    }
+
+    static void StartAssist()
+    {
+        // A second jump extends the window without capturing modified friction.
+        g_assistStart = steady_clock::now();
+        g_assistActive = true;
+    }
+
+    static void EndAssist(RE::hkpCharacterProxy *current)
+    {
+        // Only dereference the live proxy. The stored address is for identity.
+        if (current && current == g_assistOwner)
+        {
+            current->keepDistance = g_origKeepDistance;
+            current->staticFriction = g_origStaticFriction;
+            current->dynamicFriction = g_origDynamicFriction;
+        }
+        g_assistActive = false;
+        g_assistOwner = nullptr;
+    }
+
+
     static void ProcessNpcCollisions(RE::PlayerCharacter *player, RE::bhkCharacterController *cc)
     {
         if (!g_npcCollisionResponse)
@@ -826,8 +856,7 @@ namespace DovaJump
         if (!player->IsInMidair())
             return;
 
-        auto *pc = static_cast<RE::bhkCharProxyController *>(cc);
-        auto *proxy = pc->GetCharacterProxy();
+        const auto *proxy = GetProxy(cc);
         if (!proxy)
             return;
 
@@ -901,15 +930,14 @@ namespace DovaJump
             return false;
         }
 
-        auto *proxyController = static_cast<RE::bhkCharProxyController *>(charController);
-        auto *proxy = proxyController->GetCharacterProxy();
+        const auto *proxy = GetProxy(charController);
         if (!proxy)
         {
             logger::info("[WallJump] No character proxy");
             return false;
         }
 
-        auto &manifold = proxy->manifold;
+        const auto &manifold = proxy->manifold;
         logger::info("[WallJump] Manifold size = {}", manifold.size());
 
         RE::NiPoint3 contactNormal;
@@ -1048,14 +1076,6 @@ namespace DovaJump
         bcc->flags.set(RE::CHARACTER_FLAGS::kJumping);
         bcc->context.currentState = RE::hkpCharacterStateType::kJumping;
 
-        auto *pc = static_cast<RE::bhkCharProxyController *>(charController);
-        if (auto *proxy_clean = pc->GetCharacterProxy())
-        {
-            proxy_clean->manifold = {};
-            proxy_clean->bodies = {};
-            proxy_clean->phantoms = {};
-        }
-
         // Wall jump must never inherit a charged-jump multiplier
         g_currentChargeMult.store(1.0f);
 
@@ -1164,9 +1184,7 @@ namespace DovaJump
 
         if (g_obstacleBypassEnabled)
         {
-            g_assistStart = steady_clock::now();
-            g_assistActive = true;
-            g_assistParamsSaved = false;
+            StartAssist();
         }
 
         return true;
@@ -1297,19 +1315,6 @@ namespace DovaJump
             RE::hkpCharacterStateType::kJumping;
 
         //
-        // Clear stale collision contacts.
-        //
-        auto *pc =
-            static_cast<RE::bhkCharProxyController *>(charController);
-
-        if (auto *proxy = pc->GetCharacterProxy())
-        {
-            proxy->manifold = {};
-            proxy->bodies = {};
-            proxy->phantoms = {};
-        }
-
-        //
         // Make sure this jump does NOT inherit a charged-jump multiplier.
         //
         g_currentChargeMult.store(1.0f);
@@ -1396,16 +1401,6 @@ namespace DovaJump
 
         auto *bcc = static_cast<RE::bhkCharacterController *>(cc);
 
-        {
-            auto *pc = static_cast<RE::bhkCharProxyController *>(cc);
-            if (auto *proxy = pc->GetCharacterProxy())
-            {
-                proxy->manifold = {};
-                proxy->bodies = {};
-                proxy->phantoms = {};
-            }
-        }
-
         RE::hkVector4 vel;
         cc->GetLinearVelocityImpl(vel);
         Lane(vel.quad, 0) = 0.0f;
@@ -1430,9 +1425,7 @@ namespace DovaJump
 
         if (g_obstacleBypassEnabled)
         {
-            g_assistStart = steady_clock::now();
-            g_assistActive = true;
-            g_assistParamsSaved = false;
+            StartAssist();
         }
     }
 
@@ -1471,17 +1464,21 @@ namespace DovaJump
     // Обновление ассиста
     static void UpdateAssist()
     {
-        if (!g_modEnabled)
+        if (!g_modEnabled && !g_assistActive)
             return;
-        auto now = steady_clock::now();
 
         auto *player = RE::PlayerCharacter::GetSingleton();
-        if (!player)
+        auto *cc = player ? player->GetCharController() : nullptr;
+        auto *proxy = g_assistActive && cc ? GetProxy(cc) : nullptr;
+        const auto now = steady_clock::now();
+        if (g_assistActive && (!proxy || !g_modEnabled || !g_obstacleBypassEnabled ||
+                               (g_assistOwner && proxy != g_assistOwner) ||
+                               now - g_assistStart >= duration<float, std::milli>(g_assistDurationMs)))
+        {
+            EndAssist(proxy);
+        }
+        if (!g_modEnabled || !cc)
             return;
-        auto *cc = player->GetCharController();
-        if (!cc)
-            return;
-
         ProcessNpcCollisions(player, cc);
 
         RE::hkpSurfaceInfo::SupportedState support;
@@ -1510,34 +1507,15 @@ namespace DovaJump
             g_wasOnSlope = (std::abs(normal.z) < 0.9f);
         }
 
-        if (!g_assistActive || !g_obstacleBypassEnabled)
+        if (!g_assistActive)
             return;
 
-        auto *pc = static_cast<RE::bhkCharProxyController *>(cc);
-        auto *proxy = pc->GetCharacterProxy();
-        if (!proxy)
-            return;
-
-        float elapsed = duration<float, std::milli>(now - g_assistStart).count();
-        if (elapsed >= g_assistDurationMs)
+        if (!g_assistOwner)
         {
-            if (g_assistParamsSaved)
-            {
-                proxy->keepDistance = g_origKeepDistance;
-                proxy->staticFriction = g_origStaticFriction;
-                proxy->dynamicFriction = g_origDynamicFriction;
-            }
-            g_assistActive = false;
-            g_assistParamsSaved = false;
-            return;
-        }
-
-        if (!g_assistParamsSaved)
-        {
+            g_assistOwner = proxy;
             g_origKeepDistance = proxy->keepDistance;
             g_origStaticFriction = proxy->staticFriction;
             g_origDynamicFriction = proxy->dynamicFriction;
-            g_assistParamsSaved = true;
         }
 
         proxy->keepDistance = g_origKeepDistance + g_assistKeepDistanceBoost;
@@ -1545,11 +1523,8 @@ namespace DovaJump
         proxy->staticFriction = g_origStaticFriction * mult;
         proxy->dynamicFriction = g_origDynamicFriction * mult;
 
-        auto &m = proxy->manifold;
-        int writeIdx = 0;
-        for (int i = 0; i < static_cast<int>(m.size()); ++i)
+        for (const auto &pt : proxy->manifold)
         {
-            const auto &pt = m[i];
             float depth = std::abs(Lane(pt.contact.separatingNormal.quad, 3));
             float nz = Lane(pt.contact.separatingNormal.quad, 2);
 
@@ -1596,19 +1571,12 @@ namespace DovaJump
                         Lane(vel.quad, 2) = std::max(Lane(vel.quad, 2), 200.0f);
                         cc->SetLinearVelocityImpl(vel);
                         logger::info("[Assist] Vault Snap applied");
-                        proxy->manifold = {};
-                        g_assistActive = false;
+                        EndAssist(proxy);
                         return;
                     }
                 }
             }
-
-            if (std::abs(depth) > g_assistMicroThreshold || std::abs(nz) > 0.5f)
-            {
-                m[writeIdx++] = m[i];
-            }
         }
-        *reinterpret_cast<int *>(&m._size) = writeIdx;
     }
 
     // Input Sink
@@ -1738,9 +1706,7 @@ namespace DovaJump
                                             g_postJumpBlockUntil = steady_clock::now() + milliseconds(100);
                                             if (g_obstacleBypassEnabled)
                                             {
-                                                g_assistStart = steady_clock::now();
-                                                g_assistActive = true;
-                                                g_assistParamsSaved = false;
+                                                StartAssist();
                                             }
                                         }
                                     }
@@ -1794,9 +1760,7 @@ namespace DovaJump
 
                                             if (g_obstacleBypassEnabled)
                                             {
-                                                g_assistStart = steady_clock::now();
-                                                g_assistActive = true;
-                                                g_assistParamsSaved = false;
+                                                StartAssist();
                                             }
                                         }
                                         else
@@ -1855,7 +1819,7 @@ namespace DovaJump
     // installation
     static void InstallHooks()
     {
-        logger::info("[Init] DovaJump v0.9.1.3 ready (wall jump with sprint animation)");
+        logger::info("[Init] DovaJump v1.1.1 ready (wall jump with sprint animation)");
 
         logger::info("[Init] Loading JumpRequirements...");
         JumpRequirements::Load();
@@ -1916,6 +1880,12 @@ namespace DovaJump
 
     static void OnSKSEMessage(SKSE::MessagingInterface::Message *msg)
     {
+        if (msg && (msg->type == SKSE::MessagingInterface::kPreLoadGame ||
+                    msg->type == SKSE::MessagingInterface::kNewGame))
+        {
+            // A new world must never inherit the previous controller's settings.
+            EndAssist(nullptr);
+        }
         if (msg && msg->type == SKSE::MessagingInterface::kDataLoaded)
         {
             InstallHooks();
@@ -1951,7 +1921,7 @@ namespace DovaJump
 
     extern "C" [[maybe_unused]] __declspec(dllexport) constinit SKSE::PluginVersionData SKSEPlugin_Version = []() noexcept {
         SKSE::PluginVersionData v;
-        v.PluginVersion({ 1, 1, 0, 0 });
+        v.PluginVersion({ 1, 1, 1, 0 });
         v.PluginName("DovaJump");
         v.AuthorName("BlessingS91 & Ignandr9");
         v.UsesAddressLibrary();

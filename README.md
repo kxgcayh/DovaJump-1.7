@@ -58,18 +58,24 @@ Additionally, `SKSEPlugin_Version` is explicitly defined with SKSE 2.3.1 pre-loa
 
 ---
 
+## DovaJump NG 1.1.1
+
+Havok keeps track of contacts during wall jumps, double jumps, slope jumps and vaults. Jump assist restores friction after vaulting and keeps the original friction values across consecutive jumps. The legacy micro-obstacle threshold is still saved but no longer removes contacts.
+
 ## Installation
 
 ### Via Mod Manager (Recommended)
 1. Install the original [Dova Jump](https://www.nexusmods.com/skyrimspecialedition/mods/125550) from Nexus. It provides the MCM (`DovaJumpMCM.esp`, scripts) and the animations; this repository does not redistribute them.
-2. Download `DovaJump-NG-Patch-v1.1.0-AE17104.zip` and install it after Dova Jump with overwrite priority (it replaces `DovaJump.dll`).
-3. Enable both mods and run Skyrim through `skse64_loader.exe`.
+2. Install DovaJump NG after Dova Jump. In MO2, install `DovaJump-NG-1.1.1.zip` with its adjacent `.meta` file. Select the existing **DovaJump NG** entry and choose **Replace**. Back up any personal edits to `JumpRequirements.ini` first.
+3. Disable **DovaJump Havok Test** if present. Confirm that DovaJump NG wins the file conflict for `SKSE/Plugins/DovaJump.dll`.
+4. Enable both mods and run Skyrim through `skse64_loader.exe`.
 
 ### Manual Installation
 Install the original Dova Jump first, then copy the contents of the archive into your Skyrim `Data/` folder, overwriting:
 - `Data/SKSE/Plugins/DovaJump.dll`
 - `Data/SKSE/Plugins/JumpRequirements.ini`
 - `Data/SKSE/Plugins/DovaJump-LICENSE.txt`
+- `Data/SKSE/Plugins/DovaJump-THIRD-PARTY.txt`
 
 ---
 
@@ -141,7 +147,7 @@ StaggerCooldown=5.0   ; Seconds before another wall stagger can occur
 
 ## Packaging Releases
 
-To generate installable zip archives for Mod Organizer 2 and Vortex:
+For the local cross-build, run `python3 ../../tools/mod-release/release.py . github` from the mod directory after building `build-ng15/DovaJump.dll`. This creates `dist/github/DovaJump-NG-1.1.1.zip` and its MO2 sidecar. The portable packager below uses a separate filename for CI builds.
 
 ### Using the Shell Wrapper (Linux / macOS)
 ```bash
@@ -157,7 +163,7 @@ python scripts/package-release.py
 ```
 
 The archive is generated in `dist/`:
-- `dist/DovaJump-NG-Patch-v1.1.0-AE17104.zip`
+- `dist/DovaJump-NG-Patch-v1.1.1-AE17104.zip`
 
 ---
 

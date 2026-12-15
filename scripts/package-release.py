@@ -18,15 +18,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-VERSION = "1.1.0"
-VERSION_STR = "1.1.0.0"
+VERSION = "1.1.1"
+VERSION_STR = "1.1.1.0"
 
 META_INI_NG = f"""[General]
 gameName=SkyrimSE
 modid=190782
 version={VERSION_STR}
 newestVersion={VERSION_STR}
-category=34
+category=84
 notes=Dova Jump NG Patch ported and verified for Skyrim AE 1.7.104
 author=BlessingS91 & Ignandr9
 installedFiles\\size=0
@@ -74,8 +74,8 @@ def package_ng(dll_path: Path, ini_path: Path, license_path: Path, dist_dir: Pat
         plugins_dir.mkdir(parents=True, exist_ok=True)
 
         shutil.copy2(dll_path, plugins_dir / "DovaJump.dll")
-        if ini_path.is_file():
-            shutil.copy2(ini_path, plugins_dir / "JumpRequirements.ini")
+        shutil.copy2(ini_path, plugins_dir / "JumpRequirements.ini")
+        shutil.copy2(license_path.with_name("THIRD-PARTY.txt"), plugins_dir / "DovaJump-THIRD-PARTY.txt")
         # MIT requires the copyright notice to ship with copies of the software.
         shutil.copy2(license_path, plugins_dir / "DovaJump-LICENSE.txt")
 

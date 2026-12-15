@@ -1,0 +1,18 @@
+name = "DovaJump-NG"
+display_name = "DovaJump NG"
+version = "1.1.1"
+description = "Update for DovaJump NG. Requires the original Dova Jump. Preserves Havok contact tracking during jumps and restores friction after vaulting."
+
+[files]
+"SKSE/Plugins/JumpRequirements.ini" = "assets/SKSE/Plugins/JumpRequirements.ini"
+"SKSE/Plugins/DovaJump.dll" = "build-ng15/DovaJump.dll"
+"SKSE/Plugins/DovaJump-LICENSE.txt" = "LICENSE"
+"SKSE/Plugins/DovaJump-THIRD-PARTY.txt" = "THIRD-PARTY.txt"
+
+[nexus]
+mod_id = 190782
+category = "main"
+mod_category = 84
+
+[github]
+repo = "kxgcayh/DovaJump-1.7"
